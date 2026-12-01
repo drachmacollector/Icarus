@@ -1,29 +1,21 @@
-// src/aurora/hooks/useAuroraData.js
-import { useState, useEffect } from 'react';
-import { fetchKpForecast } from '../api/auroraApi';
+import { fetchKpForecast, fetchOvation } from "../api/auroraApi";
+import { useAsync } from "../../lib/useAsync";
 
-export default function useAuroraData() {
-  const [kpForecast, setKpForecast] = useState([]);
-  const [loading, setLoading]   = useState(false);
-  const [error, setError]       = useState(null);
+const FIFTEEN_MIN = 15 * 60 * 1000;
 
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const data = await fetchKpForecast();
-        if (mounted) setKpForecast(data.slice(0, 24)); // next 24 h
-      } catch (e) {
-        console.error('Aurora fetch error', e);
-        if (mounted) setError('Failed to load aurora data');
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    })();
-    return () => { mounted = false; };
-  }, []);
+export default function useAuroraData(withOvation: boolean) {
+  const kp = useAsync(() => fetchKpForecast(24), FIFTEEN_MIN);
+  const ovation = useAsync(
+    () => (withOvation ? fetchOvation(5) : Promise.resolve(null)),
+    withOvation ? FIFTEEN_MIN : undefined
+  );
 
-  return { kpForecast, loading, error };
+  return {
+    kpForecast: kp.data ?? [],
+    loading: kp.loading,
+    error: kp.error ? "Failed to load aurora data" : null,
+    ovation: ovation.data,
+    ovationLoading: withOvation && ovation.loading,
+    ovationError: withOvation && ovation.error ? "Failed to load OVATION nowcast" : null,
+  };
 }
