@@ -1,65 +1,62 @@
-// src/hooks/useFlareData.js
-import { useState, useEffect, useCallback } from 'react';
-import { fetchFlareData } from '../utils/api';
-import { defaultStartDateUTC, defaultEndDateUTC } from '../utils/timeUtils';
-import { mapHelioToEarth } from '../utils/geoUtils';
+import { useState, useEffect, useCallback, useRef } from "react";
+import { fetchFlareData } from "../utils/api";
+import { clearDonkiCache } from "../../lib/donki";
+import { mapHelioToEarth } from "../utils/geoUtils";
+import { parseSourceLocation } from "../../lib/solar";
+import type { Flare } from "../../lib/types";
 
-/**
- * Custom hook to fetch, cache, and refresh DONKI Solar Flare data.
- */
-export default function useFlareData({ startDate, endDate } = {}) {
-  const [flares, setFlares] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+interface Options {
+  /** `yyyy-MM-dd`; defaults to 30 days ago. */
+  startDate?: string;
+  /** `yyyy-MM-dd`; defaults to today. */
+  endDate?: string;
+}
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+/** Fetches DONKI solar flares and projects each onto Earth-globe coordinates. */
+export default function useFlareData({ startDate, endDate }: Options = {}) {
+  const [flares, setFlares] = useState<Flare[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const requestId = useRef(0);
 
-    try {
-      const data = await fetchFlareData({
-        startDate: startDate || defaultStartDateUTC(),
-        endDate: endDate || defaultEndDateUTC(),
-        catalog: 'ALL',
-        classType: 'ALL',
-        apiKey: 'fM6bs5qLVnqzn6z2GUIDXpdps8ZE3AhMAkC43EVa'
-      });
+  const loadData = useCallback(
+    async (force = false) => {
+      const id = ++requestId.current;
+      if (force) clearDonkiCache();
+      setLoading(true);
+      setError(null);
 
-      const processed = data.map(event => {
-        const loc = event.sourceLocation;
-        let lat = null;
-        let lng = null;
+      try {
+        const data = await fetchFlareData({ startDate, endDate });
+        if (id !== requestId.current) return; // a newer request superseded this one
 
-        if (loc && /^[NS]\d+(\.\d+)?[EW]\d+(\.\d+)?$/.test(loc)) {
-          const [, ns, latStr, ew, lonStr] = loc.match(/^([NS])(\d+(?:\.\d+)?)([EW])(\d+(?:\.\d+)?)$/);
-          const helioLat = (ns === 'N' ? 1 : -1) * parseFloat(latStr);
-          const helioLon = (ew === 'E' ? 1 : -1) * parseFloat(lonStr);
-          const coords = mapHelioToEarth(helioLat, helioLon);
-          lat = coords.lat;
-          lng = coords.lng;
-        }
-
-        return {
-          ...event,
-          lat,
-          lng,
-          color: 'orange',
-          size: 0.4
-        };
-      });
-
-      setFlares(processed);
-    } catch (err) {
-      console.error('Error fetching flare data:', err);
-      setError('Failed to load solar flare data.');
-    } finally {
-      setLoading(false);
-    }
-  }, [startDate, endDate]);
+        setFlares(
+          data.map((event): Flare => {
+            const src = parseSourceLocation(event.sourceLocation);
+            const pos = src ? mapHelioToEarth(src.lat, src.lng) : null;
+            return { ...(event as Flare), lat: pos?.lat ?? null, lng: pos?.lng ?? null };
+          })
+        );
+      } catch (err) {
+        if (id !== requestId.current) return;
+        console.error("Error fetching flare data:", err);
+        setFlares([]);
+        setError("Failed to load solar flare data from NASA DONKI.");
+      } finally {
+        if (id === requestId.current) setLoading(false);
+      }
+    },
+    [startDate, endDate]
+  );
 
   useEffect(() => {
     loadData();
+    return () => {
+      requestId.current++; // ignore results after unmount / param change
+    };
   }, [loadData]);
 
-  return { flares, loading, error, refresh: loadData };
+  const refresh = useCallback(() => loadData(true), [loadData]);
+
+  return { flares, loading, error, refresh };
 }

@@ -1,97 +1,49 @@
-// src/utils/geoUtils.js
+import { wrapLng } from "../../lib/solar";
 
 /**
- * Simple mapping of heliographic (solar‑surface) coordinates
- * to Earth‐surface lat/lng for marker placement.
- * Here we just drop the heliographic latitude onto Earth's latitude,
- * and normalize longitude into [-180,180].
+ * Projects a heliographic position (as DONKI reports it, relative to the
+ * Earth-facing disc) onto the Earth globe for marker placement: solar
+ * latitude maps to Earth latitude and solar longitude to Earth longitude,
+ * so the disc centre (0°, 0°) sits on the equator/prime meridian and east
+ * limb events fall to the east. It is a visual metaphor, not a physical
+ * mapping of where a flare's effects land.
  */
-// src/utils/geoUtils.js
-export function mapHelioToEarth(helioLat, helioLon) {
-  const lat = helioLat;
-  let lng = helioLon;
-
-  // Heliographic longitude can be negative or >180; wrap to -180 to 180
-  if (lng > 180) lng -= 360;
-  if (lng < -180) lng += 360;
-
-  return { lat, lng };
+export function mapHelioToEarth(helioLat: number, helioLon: number) {
+  return { lat: helioLat, lng: wrapLng(helioLon) };
 }
 
+const rad = (deg: number) => (deg * Math.PI) / 180;
+const deg = (r: number) => (r * 180) / Math.PI;
 
 /**
- * Compute the subsolar point (lat, lng) for a given UTC date.
- * This is an approximate algorithm using the solar declination and
- * the Equation of Time.
+ * Subsolar point (where the Sun is directly overhead) for a UTC instant,
+ * using the standard low-precision solar position algorithm (Astronomical
+ * Almanac), accurate to roughly 0.01° — plenty for shading a globe.
  */
-export function computeSubsolarPoint(date) {
-  // Convert to Julian Day
-  const toJulian = d =>
-    d / 86400000 + 2440587.5;
-  const jd = toJulian(date.getTime());
-  const n = jd - 2451545.0;
+export function computeSubsolarPoint(date: Date): { lat: number; lng: number } {
+  const n = date.getTime() / 86400000 + 2440587.5 - 2451545.0; // days since J2000
 
-  // Mean longitude of the Sun (deg)
-  const L = (280.460 + 0.9856474 * n) % 360;
-  // Mean anomaly (deg)
-  const g = (357.528 + 0.9856003 * n) % 360;
-  // Ecliptic longitude (deg)
-  const lambda =
-    L +
-    1.915 * Math.sin((g * Math.PI) / 180) +
-    0.020 * Math.sin((2 * g * Math.PI) / 180);
+  const L = (280.46 + 0.9856474 * n) % 360; // mean longitude
+  const g = rad((357.528 + 0.9856003 * n) % 360); // mean anomaly
+  const lambda = rad(L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)); // ecliptic lon
+  const eps = rad(23.439 - 0.0000004 * n); // obliquity
 
-  // Obliquity of the ecliptic (deg)
-  const eps = 23.439 - 0.0000004 * n;
+  const declination = deg(Math.asin(Math.sin(eps) * Math.sin(lambda)));
+  const rightAscension = deg(Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda)));
 
-  // Declination (deg)
-  const delta =
-    Math.asin(
-      Math.sin((eps * Math.PI) / 180) *
-        Math.sin((lambda * Math.PI) / 180)
-    ) *
-    (180 / Math.PI);
-
-  // Equation of Time (in minutes)
-  const E =
-    L / 15 -
-    (lambda / 15) +
-    (-0.0057183 +
-      0.0419026 * Math.sin((g * Math.PI) / 180) -
-      0.0003818 * Math.sin((2 * g * Math.PI) / 180));
-
-  // Subsolar longitude = 180° − (UTC_in_hours + E) * 15°
-  const utcHours =
-    date.getUTCHours() +
-    date.getUTCMinutes() / 60 +
-    date.getUTCSeconds() / 3600;
-  const subLon = ((180 - (utcHours + E) * 15) + 540) % 360 - 180;
-
-  // Subsolar latitude is declination
-  const subLat = delta;
-
-  return { lat: subLat, lng: subLon };
+  // Greenwich mean sidereal time (deg); subsolar longitude = RA - GMST.
+  const gmst = (280.46061837 + 360.98564736629 * n) % 360;
+  return { lat: declination, lng: wrapLng(rightAscension - gmst) };
 }
 
-/**
- * Determine if a given Earth lat/lng is on the sunlit hemisphere
- * relative to a subsolar point.
- */
-export function isSunlit(lat, lng, subsolarPoint) {
-  const toRad = deg => (deg * Math.PI) / 180;
-  const φ1 = toRad(lat);
-  const λ1 = toRad(lng);
-  const φ2 = toRad(subsolarPoint.lat);
-  const λ2 = toRad(subsolarPoint.lng);
-
-  // Great‐circle distance via haversine
-  const Δφ = φ2 - φ1;
-  const Δλ = λ2 - λ1;
-  const a =
-    Math.sin(Δφ / 2) ** 2 +
-    Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  const distDeg = (c * 180) / Math.PI;
-
-  return distDeg <= 90;
+/** `true` when a surface point is on the sunlit side of the given subsolar point. */
+export function isSunlit(
+  lat: number,
+  lng: number,
+  subsolar: { lat: number; lng: number }
+): boolean {
+  const cosAngle =
+    Math.sin(rad(lat)) * Math.sin(rad(subsolar.lat)) +
+    Math.cos(rad(lat)) * Math.cos(rad(subsolar.lat)) * Math.cos(rad(lng - subsolar.lng));
+  return cosAngle > 0;
 }
