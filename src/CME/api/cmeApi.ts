@@ -1,20 +1,6 @@
-// src/cme/api/cmeApi.js
-import axios from 'axios';
-import { defaultStartDateUTC, defaultEndDateUTC } from '../../Solar Flare/utils/timeUtils';
+import { fetchDonki, type DonkiRange } from "../../lib/donki";
 
-const BASE = 'https://api.nasa.gov/DONKI/CME';
-const API_KEY = 'fM6bs5qLVnqzn6z2GUIDXpdps8ZE3AhMAkC43EVa'; // or move to env
-
-export async function fetchCmeEvents({
-  startDate = defaultStartDateUTC(),
-  endDate   = defaultEndDateUTC()
-} = {}) {
-  const params = new URLSearchParams({
-    startDate,
-    endDate,
-    api_key: 'fM6bs5qLVnqzn6z2GUIDXpdps8ZE3AhMAkC43EVa'
-  });
-  const url = `${BASE}?${params.toString()}`;
-  const { data } = await axios.get(url, { timeout: 100000 });
-  return data;  // array of raw CME objects
+/** Raw DONKI CME events for a date range (defaults to the last 30 days). */
+export function fetchCmeEvents(range: DonkiRange = {}) {
+  return fetchDonki<Record<string, any>>("CME", range);
 }

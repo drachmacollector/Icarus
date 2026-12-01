@@ -1,0 +1,28 @@
+/* Styles for features added after the original stylesheet. Prefixed `ix-` to avoid clashing with index.css. */
+
+.ix-badge {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid currentColor;
+  vertical-align: middle;
+}
+.ix-badge--earth { color: #ff8c42; background: rgba(255, 140, 66, 0.12); }
+.ix-badge--ok    { color: #2ed573; background: rgba(46, 213, 115, 0.1); }
+.ix-badge--warn  { color: #ffd700; background: rgba(255, 215, 0, 0.1); }
+.ix-badge--bad   { color: #ff4d6d; background: rgba(255, 77, 109, 0.12); }
+
+.ix-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  margin: 0.4rem 0 0.8rem;
+  cursor: pointer;
+}
+
+.ix-muted { opacity: 0.6; font-size: 0.8em; }

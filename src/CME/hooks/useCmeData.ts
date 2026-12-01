@@ -1,40 +1,40 @@
-// src/cme/hooks/useCmeData.js
-import { useState, useEffect } from 'react';
-import { fetchCmeEvents } from '../api/cmeApi';
-import { parseCmeAnalysis } from '../utils/cmeUtils';
+import { useState, useEffect } from "react";
+import { fetchCmeEvents } from "../api/cmeApi";
+import { enrichCme } from "../utils/cmeUtils";
+import type { Cme } from "../../lib/types";
 
-export default function useCmeData({ startDate, endDate } = {}) {
-  const [cmes, setCmes]     = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError]     = useState(null);
+interface Options {
+  startDate?: string;
+  endDate?: string;
+}
+
+export default function useCmeData({ startDate, endDate }: Options = {}) {
+  const [cmes, setCmes] = useState<Cme[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let mounted = true;
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        const raw = await fetchCmeEvents({ startDate, endDate });
-        const enriched = raw.map(evt => {
-          const analysis = parseCmeAnalysis(evt);
-          return {
-            ...evt,
-            analysis,
-            // fallback lat/long from analysis if you want markers
-            lat: analysis.latitude,
-            lng: analysis.longitude,
-          };
-        });
-        if (mounted) setCmes(enriched);
-      } catch (e) {
-        console.error('CME fetch error', e);
-        if (mounted) setError('Failed to load CME data');
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    }
-    load();
-    return () => { mounted = false; };
+    let active = true;
+    setLoading(true);
+    setError(null);
+
+    fetchCmeEvents({ startDate, endDate })
+      .then((raw) => {
+        if (!active) return;
+        // Newest first
+        setCmes(raw.map(enrichCme).sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime)));
+      })
+      .catch((e) => {
+        console.error("CME fetch error", e);
+        if (!active) return;
+        setCmes([]);
+        setError("Failed to load CME data from NASA DONKI.");
+      })
+      .finally(() => active && setLoading(false));
+
+    return () => {
+      active = false;
+    };
   }, [startDate, endDate]);
 
   return { cmes, loading, error };
