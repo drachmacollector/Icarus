@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useMemo } from "react";
-import axios from "axios";
+import React, { useMemo } from "react";
 import {
   Tooltip,
+  XAxis,
   ResponsiveContainer,
+  ReferenceLine,
   ComposedChart,
   Line,
   Area,
@@ -18,15 +19,10 @@ import {
   ChevronRight
 } from "lucide-react";
 
-// --- Types ---
-interface KpDataPoint {
-  time_tag: string;
-  kp: number;
-  observed: "observed" | "estimated" | "predicted";
-  noaa_scale: string | null;
-}
+import { fetchKpSeries, currentKp, upcomingKp } from "../lib/noaa";
+import { useAsync } from "../lib/useAsync";
 
-const NOAA_URL = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json";
+const REFRESH_MS = 15 * 60 * 1000;
 
 // --- Styling Helpers ---
 const getKpColor = (kp: number) => {
@@ -93,36 +89,32 @@ const KpGauge = ({ value }: { value: number }) => {
 };
 
 export default function KpPage() {
-  const [data, setData] = useState<KpDataPoint[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: series, loading, error, updatedAt, reload } = useAsync(fetchKpSeries, REFRESH_MS);
 
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      const response = await axios.get(NOAA_URL);
-      setData(response.data);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const data = useMemo(
+    () =>
+      (series ?? []).map((p) => ({
+        t: p.time.getTime(),
+        kp: p.kp,
+        observed: p.observed,
+        noaaScale: p.noaaScale,
+      })),
+    [series]
+  );
 
-  useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 60000 * 15);
-    return () => clearInterval(interval);
-  }, []);
-
-  const latestPoint = useMemo(() => {
-    if (data.length === 0) return null;
-    const realPoints = data.filter(p => p.observed !== "predicted");
-    return realPoints[realPoints.length - 1] || data[0];
-  }, [data]);
-
+  const latestPoint = useMemo(() => (series ? currentKp(series) : null), [series]);
   const risk = useMemo(() => (latestPoint ? getRiskLevel(latestPoint.kp) : null), [latestPoint]);
 
-  if (loading && data.length === 0) {
+  // Forecast stats cover the next 72 h, not the whole (≈8 day) feed.
+  const outlook = useMemo(() => {
+    const next = series ? upcomingKp(series, new Date(), 72) : [];
+    return {
+      peak: next.reduce((m, p) => Math.max(m, p.kp), 0),
+      stormBlocks: next.filter((p) => p.kp >= 5).length,
+    };
+  }, [series]);
+
+  if (loading && !series) {
     return (
       <div className="min-h-screen bg-[#030508] flex items-center justify-center">
         <div className="w-16 h-[1px] bg-white/10 animate-pulse" />
@@ -139,6 +131,12 @@ export default function KpPage() {
       </div>
 
       <div className="relative z-10 max-w-screen-xl mx-auto px-10 pt-24 space-y-32">
+        {error && (
+          <div role="alert" className="rounded-2xl bg-rose-500/10 text-rose-300 px-6 py-4 text-sm">
+            Couldn't reach NOAA SWPC{series ? " — showing the last successful update" : ""}. {" "}
+            <button className="underline" onClick={reload}>Retry</button>
+          </div>
+        )}
         
         {/* Header */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-16">
@@ -152,11 +150,12 @@ export default function KpPage() {
               Kp Index
             </h1>
             <div className="flex items-center gap-6 text-[10px] font-medium text-white/30 tracking-widest uppercase">
-              <Clock className="w-3 h-3 opacity-30" /> LAST SYNC: {new Date().toLocaleTimeString()} UTC
+              <Clock className="w-3 h-3 opacity-30" /> LAST SYNC: {updatedAt ? updatedAt.toISOString().slice(11, 19) : "—"} UTC
             </div>
           </div>
           <button 
-            onClick={fetchData}
+            onClick={reload}
+            aria-label="Refresh Kp data"
             className="group p-5 rounded-full bg-white/[0.01] hover:bg-white/[0.04] transition-all duration-500"
           >
             <RefreshCw className="w-6 h-6 group-hover:rotate-180 transition-transform duration-700 opacity-20" />
@@ -183,12 +182,12 @@ export default function KpPage() {
             
             <div className="flex gap-16 pt-12">
               <div className="space-y-2">
-                <p className="text-4xl font-extralight text-white">{Math.max(...data.map(d => d.kp)).toFixed(1)}</p>
-                <p className="text-[10px] font-bold text-white/20 uppercase tracking-widest">72H PEAK</p>
+                <p className="text-4xl font-extralight text-white">{outlook.peak.toFixed(1)}</p>
+                <p className="text-[10px] font-bold text-white/20 uppercase tracking-widest">72H FORECAST PEAK</p>
               </div>
               <div className="space-y-2">
-                <p className="text-4xl font-extralight text-white">{data.filter(p => p.kp >= 5).length}</p>
-                <p className="text-[10px] font-bold text-white/20 uppercase tracking-widest">STORM EVENTS</p>
+                <p className="text-4xl font-extralight text-white">{outlook.stormBlocks}</p>
+                <p className="text-[10px] font-bold text-white/20 uppercase tracking-widest">STORM BLOCKS (KP ≥ 5, 72H)</p>
               </div>
             </div>
           </div>
@@ -226,8 +225,12 @@ export default function KpPage() {
                       padding: '24px'
                     }}
                     itemStyle={{ fontSize: '13px', fontWeight: '300', color: 'rgba(255,255,255,0.8)' }}
-                    labelStyle={{ display: 'none' }}
+                    labelFormatter={(t: number) => new Date(t).toUTCString().slice(5, 22) + " UTC"}
+                    formatter={(v: number, _n: string, item: any) => [`Kp ${Number(v).toFixed(2)} (${item.payload.observed})`, ""]}
                   />
+                  <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} hide />
+                  <ReferenceLine x={Date.now()} stroke="rgba(255,255,255,0.15)" strokeDasharray="3 3" />
+                  <ReferenceLine y={5} stroke="rgba(251,146,60,0.25)" strokeDasharray="2 4" />
                   <Area 
                     type="monotone" 
                     dataKey="kp" 
@@ -243,7 +246,7 @@ export default function KpPage() {
                     dot={(props: any) => {
                       const isPredicted = props.payload.observed === "predicted";
                       const kpColor = getKpColor(props.payload.kp);
-                      if (props.index % 4 !== 0) return null;
+                      if (props.index % 4 !== 0) return <g key={props.index} />;
                       return (
                         <circle 
                           cx={props.cx} 
