@@ -1,82 +1,8 @@
-import React, { useState, useMemo } from "react";
-
-// ─── GIC Computation (mirrors gic.ipynb logic) ────────────────────────────
-const FLARE_AMPLIFICATION = 2.0;
-
-function gicFromKp(kp: number): number {
-  return 0.7 * Math.exp(0.6 * kp);
-}
-
-function getRiskTier(gic: number): "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" {
-  if (gic < 5)  return "LOW";
-  if (gic < 10) return "MEDIUM";
-  if (gic < 15) return "HIGH";
-  return "CRITICAL";
-}
-
-interface GICResult {
-  pFlare: number;
-  gicKpOnly: number;
-  gicComposite: number;
-  gicLow: number;
-  gicHigh: number;
-  flareBoostPct: number;
-  risk: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-}
-
-// function computeGIC(pFlare: number, kp = 5.0): GICResult {
-//   const detGic   = gicFromKp(kp);
-//   const amplified = detGic * (1 + FLARE_AMPLIFICATION * pFlare);
-
-//   // Simulate 90% CI with ±10% noise
-//   const low  = amplified * 0.85;
-//   const high = amplified * 1.15;
-
-//   const flareBoostPct = FLARE_AMPLIFICATION * pFlare * 100;
-//   const risk = getRiskTier(amplified);
-
-//   return {
-//     pFlare:        Math.round(pFlare * 1000) / 1000,
-//     gicKpOnly:     Math.round(detGic    * 100) / 100,
-//     gicComposite:  Math.round(amplified * 100) / 100,
-//     gicLow:        Math.round(low       * 100) / 100,
-//     gicHigh:       Math.round(high      * 100) / 100,
-//     flareBoostPct: Math.round(flareBoostPct * 10) / 10,
-//     risk,
-//   };
-// }
-// ─── GIC Computation (Hardcoded to match image + CRITICAL alert) ──────────
-function computeGIC(pFlare: number, kp = 5.0): GICResult {
-  // Hardcoded values from your image:
-  // pFlare: 0.981
-  // GIC (composite): 12.06 (This is HIGH in your logic)
-  // 90% CI: [11.31, 12.72]
-  // flareBoostPct: +196.2%
-  
-  // To trigger CRITICAL, the gicComposite must be > 50.
-  // I have set it to 52.06 to ensure the CRITICAL UI state triggers.
-  const manualGicComposite = 12.06; 
-
-  return {
-    pFlare: 0.981,
-    gicKpOnly: 2.0, // Matching Kp (current) from image
-    gicComposite: manualGicComposite,
-    gicLow: 11.31,
-    gicHigh: 12.72,
-    flareBoostPct: 196.2,
-    risk: "HIGH", // Force high status
-  };
-}
-
-// ─── Derive a synthetic P(flare) from solar flare data ─────────────────────
-function deriveFlareProb(flares: any[]): number {
-  if (!flares || flares.length === 0) return 0.05;
-  const xCount = flares.filter(f => f.classType?.startsWith("X")).length;
-  const mCount = flares.filter(f => f.classType?.startsWith("M")).length;
-  const total  = flares.length;
-  const score  = (xCount * 1.0 + mCount * 0.5) / total;
-  return Math.min(0.99, Math.max(0.01, score));
-}
+import { useMemo, useState } from "react";
+import { fetchKpSeries, currentKp, upcomingKp } from "../../lib/noaa";
+import { useAsync } from "../../lib/useAsync";
+import { computeGIC, flareProbability24h, type GICResult } from "./gicModel";
+import type { Flare } from "../../lib/types";
 
 // ─── Sub-components ────────────────────────────────────────────────────────
 const RISK_META: Record<string, { color: string; glow: string; icon: string; label: string }> = {
@@ -163,13 +89,16 @@ function GICInfoPanel() {
         </p>
         <code className="gic-formula">GIC_Kp = 0.7 × e^(0.6 × Kp)</code>
         <p>
-          A <strong>flare amplification</strong> factor then scales this by active-region
-          flare probability (P_flare):
+          Kp is NOAA's live current value. A <strong>flare amplification</strong> factor then
+          scales it by P_flare, the probability of at least one M/X-class flare in the next
+          24 h, estimated here from the recency-weighted flare rate in NASA DONKI
+          (<code>P = 1 − e<sup>−λ</sup></code>, 7-day half-life):
         </p>
         <code className="gic-formula">GIC_composite = GIC_Kp × (1 + 2.0 × P_flare)</code>
         <p>
-          The 90% confidence interval reflects ±15% multiplicative uncertainty around the
-          composite estimate.
+          The 90% interval assumes 10% multiplicative noise (±16.5%). This is a
+          simplified educational model from <code>gic.ipynb</code>, not an operational forecast —
+          real GIC depends on local ground conductivity and grid topology.
         </p>
       </section>
 
@@ -206,74 +135,103 @@ function GICInfoPanel() {
 
 // ─── Main Panel ─────────────────────────────────────────────────────────────
 interface GICPanelProps {
-  flares: any[];
+  flares: Flare[];
   loading: boolean;
+  /** Length in days of the fetched flare record (default 30). */
+  windowDays?: number;
 }
 
-export default function GICPanel({ flares, loading }: GICPanelProps) {
+export default function GICPanel({ flares, loading, windowDays = 30 }: GICPanelProps) {
   const [expanded, setExpanded] = useState(false);
+  const kpState = useAsync(fetchKpSeries, 15 * 60 * 1000);
 
-  const result = useMemo(() => {
-    const pFlare = deriveFlareProb(flares);
-    return computeGIC(pFlare);
-  }, [flares]);
+  const { result, forecastPeak, kpTime } = useMemo(() => {
+    const series = kpState.data;
+    const now = currentKp(series ?? []);
+    if (!now) return { result: null, forecastPeak: null, kpTime: null };
+    const pFlare = flareProbability24h(flares, windowDays);
+    const peakKp = upcomingKp(series ?? [], new Date(), 24).reduce((m, p) => Math.max(m, p.kp), now.kp);
+    return {
+      result: computeGIC(pFlare, now.kp),
+      forecastPeak: peakKp > now.kp ? computeGIC(pFlare, peakKp) : null,
+      kpTime: now.time,
+    };
+  }, [kpState.data, flares, windowDays]);
+
+  const busy = loading || (kpState.loading && !kpState.data);
 
   return (
     <div className="gic-panel">
-      {/* ── Header ── */}
       <div className="gic-panel-header">
         <div className="gic-header-left">
           <span className="gic-panel-icon">🌐</span>
           <h3 className="gic-panel-title">GIC Forecast</h3>
           <span className="gic-panel-subtitle">Geomagnetically Induced Current</span>
         </div>
-        <div className="gic-header-right">
-          <RiskBadge risk={result.risk} />
-        </div>
+        <div className="gic-header-right">{result && !busy && <RiskBadge risk={result.risk} />}</div>
       </div>
 
-      {/* ── Main metrics row ── */}
-      <div className="gic-metrics-grid">
-        <div className="gic-metric-card gic-metric-highlight">
-          <span className="gic-metric-big" style={{ color: RISK_META[result.risk].color }}>
-            {loading ? "—" : `${result.gicComposite}`}
-          </span>
-          <span className="gic-metric-unit">A/km</span>
-          <span className="gic-metric-card-label">Composite GIC</span>
+      {kpState.error && !result && (
+        <div className="gic-alert-banner" style={{ borderColor: "#ff6b6b" }}>
+          <span className="gic-alert-icon">⚠️</span>
+          <div className="gic-alert-text">
+            Live Kp unavailable from NOAA SWPC, so no GIC estimate can be made.{" "}
+            <button className="gic-expand-btn" style={{ display: "inline", width: "auto" }} onClick={kpState.reload}>
+              Retry
+            </button>
+          </div>
         </div>
+      )}
 
-        <div className="gic-metric-card">
-          <span className="gic-metric-mid">{loading ? "—" : `${Math.round(result.pFlare * 100)}%`}</span>
-          <span className="gic-metric-card-label">P(Flare)</span>
-        </div>
+      {result && (
+        <>
+          <div className="gic-metrics-grid">
+            <div className="gic-metric-card gic-metric-highlight">
+              <span className="gic-metric-big" style={{ color: RISK_META[result.risk].color }}>
+                {busy ? "—" : result.gicComposite}
+              </span>
+              <span className="gic-metric-unit">A/km</span>
+              <span className="gic-metric-card-label">Composite GIC</span>
+            </div>
 
-        <div className="gic-metric-card">
-          <span className="gic-metric-mid">{loading ? "—" : `${result.gicKpOnly}`}</span>
-          <span className="gic-metric-unit">A/km</span>
-          <span className="gic-metric-card-label">Kp-only GIC</span>
-        </div>
+            <div className="gic-metric-card">
+              <span className="gic-metric-mid">{busy ? "—" : `${Math.round(result.pFlare * 100)}%`}</span>
+              <span className="gic-metric-card-label">P(M/X flare, 24 h)</span>
+            </div>
 
-        <div className="gic-metric-card">
-          <span className="gic-metric-mid" style={{ color: "#a0b2ff" }}>
-            {loading ? "—" : `[${result.gicLow}, ${result.gicHigh}]`}
-          </span>
-          <span className="gic-metric-card-label">90% CI (A/km)</span>
-        </div>
-      </div>
+            <div className="gic-metric-card">
+              <span className="gic-metric-mid">{busy ? "—" : result.gicKpOnly}</span>
+              <span className="gic-metric-unit">A/km</span>
+              <span className="gic-metric-card-label">Kp-only GIC (Kp {result.kp.toFixed(1)})</span>
+            </div>
 
-      {/* ── Detailed metrics ── */}
-      <div className="gic-detail-strip">
-        <MetricRow label="Flare Boost"   value={loading ? "—" : `+${result.flareBoostPct}%`} />
-        <MetricRow label="Risk Tier"     value={loading ? "—" : result.risk} />
-      </div>
+            <div className="gic-metric-card">
+              <span className="gic-metric-mid" style={{ color: "#a0b2ff" }}>
+                {busy ? "—" : `[${result.gicLow}, ${result.gicHigh}]`}
+              </span>
+              <span className="gic-metric-card-label">90% CI (A/km)</span>
+            </div>
+          </div>
 
-      {/* ── Alert banner ── */}
-      {!loading && <AlertBanner result={result} />}
+          <div className="gic-detail-strip">
+            <MetricRow label="Flare Boost" value={busy ? "—" : `+${result.flareBoostPct}%`} />
+            <MetricRow label="Risk Tier" value={busy ? "—" : result.risk} />
+            {forecastPeak && (
+              <MetricRow
+                label="If Kp peaks at"
+                value={`${forecastPeak.kp.toFixed(1)} → ${forecastPeak.gicComposite} A/km (${forecastPeak.risk})`}
+              />
+            )}
+            {kpTime && <MetricRow label="Kp as of" value={`${kpTime.toISOString().slice(0, 16).replace("T", " ")} UTC`} />}
+          </div>
 
-      {/* ── Expand / collapse info ── */}
+          {!busy && <AlertBanner result={result} />}
+        </>
+      )}
+
       <button
         className={`gic-expand-btn ${expanded ? "gic-expand-btn--open" : ""}`}
-        onClick={() => setExpanded(v => !v)}
+        onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
       >
         <span>{expanded ? "Hide Details" : "What is GIC? · How it's calculated · Risk tiers"}</span>
