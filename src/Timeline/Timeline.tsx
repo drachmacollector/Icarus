@@ -1,101 +1,139 @@
-import React, { useEffect, useState } from "react";
-import axios from "axios";
-import {
-  VerticalTimeline,
-  VerticalTimelineElement,
-} from "react-vertical-timeline-component";
-import { FaSun, FaBolt, FaRadiationAlt, FaCircleNotch } from "react-icons/fa";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { VerticalTimeline, VerticalTimelineElement } from "react-vertical-timeline-component";
+import { FaSun, FaBolt, FaWind, FaCircleNotch } from "react-icons/fa";
+import { fetchDonki } from "../lib/donki";
+import { utcDateString, formatUtcLabel } from "../lib/dates";
+import { enrichCme } from "../CME/utils/cmeUtils";
 
-const API_KEY = "7xojuNa1rk1mpSTQ5ZPG1oD60Yo4FvKUOuvIfn3w";
-const BASE_URL = "https://api.nasa.gov/DONKI";
+type Category = "flare" | "cme" | "gst" | "hss";
 
-const Timeline = () => {
-  const [events, setEvents] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [days, setDays] = useState(30); // Default: last 30 days
-  const [activeCategory, setActiveCategory] = useState("all");
+interface TimelineEvent {
+  id: string;
+  type: Category;
+  /** ISO timestamp used for ordering. */
+  time: string;
+  title: string;
+  description: string;
+  icon: ReactNode;
+  color: string;
+  link?: string;
+}
 
-  const endpoints = {
-    flares: "FLR",
-    cmes: "CME",
-    gst: "GST",
-    hss: "HSS",
-  };
+const CATEGORIES: { key: Category | "all"; label: string }[] = [
+  { key: "all", label: "All Events" },
+  { key: "flare", label: "Solar Flares" },
+  { key: "cme", label: "CMEs" },
+  { key: "gst", label: "Geomagnetic Storms" },
+  { key: "hss", label: "Solar Wind Streams" },
+];
 
-  const loadEvents = async () => {
-    setLoading(true);
-    const endDate = new Date().toISOString().split("T")[0];
-    const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .split("T")[0];
+const asIso = (t?: string | null) => (t ? t : "");
 
-    try {
-      const [flaresRes, cmesRes, gstRes, hssRes] = await Promise.all([
-        axios.get(`${BASE_URL}/${endpoints.flares}?startDate=${startDate}&endDate=${endDate}&api_key=${API_KEY}`),
-        axios.get(`${BASE_URL}/${endpoints.cmes}?startDate=${startDate}&endDate=${endDate}&api_key=${API_KEY}`),
-        axios.get(`${BASE_URL}/${endpoints.gst}?startDate=${startDate}&endDate=${endDate}&api_key=${API_KEY}`),
-        axios.get(`${BASE_URL}/${endpoints.hss}?startDate=${startDate}&endDate=${endDate}&api_key=${API_KEY}`),
-      ]);
+async function loadEvents(days: number): Promise<{ events: TimelineEvent[]; failed: string[] }> {
+  const range = { startDate: utcDateString(days), endDate: utcDateString(0) };
+  const [flares, cmes, gsts, hss] = await Promise.allSettled([
+    fetchDonki<any>("FLR", range),
+    fetchDonki<any>("CME", range),
+    fetchDonki<any>("GST", range),
+    fetchDonki<any>("HSS", range),
+  ]);
 
-      const solarFlares = flaresRes.data.map(event => ({
+  const events: TimelineEvent[] = [];
+  const failed: string[] = [];
+
+  if (flares.status === "fulfilled") {
+    for (const e of flares.value) {
+      events.push({
+        id: e.flrID,
         type: "flare",
-        date: event.peakTime?.split("T")[0] || "Unknown",
-        title: "Solar Flare",
-        description: `Class: ${event.classType || "N/A"}, Source: ${event.sourceLocation || "Unknown"}`,
+        time: asIso(e.peakTime),
+        title: `Solar Flare ${e.classType ?? ""}`.trim(),
+        description: `Class: ${e.classType || "N/A"} · Source: ${e.sourceLocation || "Unknown"}`,
         icon: <FaSun />,
         color: "#FFD700",
-        link: `https://kauai.ccmc.gsfc.nasa.gov/DONKI/view/FLR/${event.flrID}`,
-      }));
+        link: e.link,
+      });
+    }
+  } else failed.push("flares");
 
-      const cmes = cmesRes.data.map(event => ({
+  if (cmes.status === "fulfilled") {
+    for (const raw of cmes.value) {
+      const c = enrichCme(raw);
+      const speed = c.analysis.speed ? `${Math.round(c.analysis.speed)} km/s` : "speed unknown";
+      events.push({
+        id: c.activityID,
         type: "cme",
-        date: event.startTime?.split("T")[0] || "Unknown",
-        title: "Coronal Mass Ejection (CME)",
-        description: `Note: ${event.note || "No notes"}`,
+        time: asIso(c.startTime),
+        title: c.analysis.earthDirected ? "Coronal Mass Ejection (Earth-directed)" : "Coronal Mass Ejection (CME)",
+        description: `${speed}${c.analysis.arrivalTime ? ` · arrival ${formatUtcLabel(c.analysis.arrivalTime)}` : ""}. ${c.note ?? "No notes"}`.slice(0, 280),
         icon: <FaCircleNotch />,
-        color: "#4db8ff",
-        link: `https://kauai.ccmc.gsfc.nasa.gov/DONKI/view/CME/${event.cmeAnalyses?.[0]?.cmeID || ""}`,
-      }));
+        color: c.analysis.earthDirected ? "#ff8c42" : "#4db8ff",
+        link: c.link,
+      });
+    }
+  } else failed.push("CMEs");
 
-      const geomagneticStorms = gstRes.data.map(event => ({
+  if (gsts.status === "fulfilled") {
+    for (const e of gsts.value) {
+      const kps: number[] = (e.allKpIndex ?? e.kpIndex ?? []).map((k: any) => k.kpIndex);
+      events.push({
+        id: e.gstID,
         type: "gst",
-        date: event.startTime?.split("T")[0] || "Unknown",
+        time: asIso(e.startTime),
         title: "Geomagnetic Storm",
-        description: `Kp Index: ${(event.kpIndex ?? []).map(k => k.kpIndex).join(", ") || "N/A"}`,
+        description: kps.length ? `Peak Kp ${Math.max(...kps)} (${kps.join(", ")})` : "Kp: N/A",
         icon: <FaBolt />,
         color: "#e67e22",
-        link: `https://kauai.ccmc.gsfc.nasa.gov/DONKI/view/GST/${event.gstID}`,
-      }));
-
-      const auroras = hssRes.data.map(event => ({
-        type: "aurora",
-        date: event.eventTime?.split("T")[0] || "Unknown",
-        title: "Aurora Event (HSS)",
-        description: `Instruments: ${(event.instruments ?? []).map(i => i.displayName).join(", ") || "N/A"}`,
-        icon: <FaRadiationAlt />,
-        color: "#00e1ff",
-        link: `https://kauai.ccmc.gsfc.nasa.gov/DONKI/view/HSS/${event.hssID}`,
-      }));
-
-      const allEvents = [...solarFlares, ...cmes, ...geomagneticStorms, ...auroras].sort(
-        (a, b) => new Date(b.date) - new Date(a.date)
-      );
-
-      setEvents(allEvents);
-    } catch (error) {
-      console.error("Failed to load events:", error);
-    } finally {
-      setLoading(false);
+        link: e.link,
+      });
     }
-  };
+  } else failed.push("geomagnetic storms");
+
+  if (hss.status === "fulfilled") {
+    for (const e of hss.value) {
+      events.push({
+        id: e.hssID,
+        type: "hss",
+        time: asIso(e.eventTime),
+        title: "High Speed Stream (HSS)",
+        description: `Instruments: ${(e.instruments ?? []).map((i: any) => i.displayName).join(", ") || "N/A"}`,
+        icon: <FaWind />,
+        color: "#00e1ff",
+        link: e.link,
+      });
+    }
+  } else failed.push("solar wind streams");
+
+  events.sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
+  return { events, failed };
+}
+
+const Timeline = () => {
+  const [events, setEvents] = useState<TimelineEvent[]>([]);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [days, setDays] = useState(30);
+  const [activeCategory, setActiveCategory] = useState<Category | "all">("all");
 
   useEffect(() => {
-    loadEvents();
+    let active = true;
+    setLoading(true);
+    loadEvents(days)
+      .then((r) => {
+        if (!active) return;
+        setEvents(r.events);
+        setFailed(r.failed);
+      })
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
   }, [days]);
 
-  const filteredEvents = activeCategory === "all" 
-    ? events 
-    : events.filter(event => event.type === activeCategory);
+  const filteredEvents = useMemo(
+    () => (activeCategory === "all" ? events : events.filter((e) => e.type === activeCategory)),
+    [events, activeCategory]
+  );
 
   return (
     <div className="timeline-container-timeline">
@@ -112,59 +150,47 @@ const Timeline = () => {
               <option value={7}>Last 7 Days</option>
               <option value={30}>Last 30 Days</option>
               <option value={90}>Last 90 Days</option>
+              <option value={180}>Last 180 Days</option>
             </select>
           </div>
           
           <div className="category-selector">
             <label className="control-label">Filter by Type:</label>
             <div className="category-buttons">
-              <button 
-                className={`category-btn ${activeCategory === "all" ? "active" : ""}`}
-                onClick={() => setActiveCategory("all")}
-              >
-                All Events
-              </button>
-              <button 
-                className={`category-btn ${activeCategory === "flare" ? "active" : ""}`}
-                onClick={() => setActiveCategory("flare")}
-              >
-                Solar Flares
-              </button>
-              <button 
-                className={`category-btn ${activeCategory === "cme" ? "active" : ""}`}
-                onClick={() => setActiveCategory("cme")}
-              >
-                CMEs
-              </button>
-              <button 
-                className={`category-btn ${activeCategory === "gst" ? "active" : ""}`}
-                onClick={() => setActiveCategory("gst")}
-              >
-                Geomagnetic Storms
-              </button>
-              <button 
-                className={`category-btn ${activeCategory === "aurora" ? "active" : ""}`}
-                onClick={() => setActiveCategory("aurora")}
-              >
-                Auroras
-              </button>
+              {CATEGORIES.map((c) => (
+                <button
+                  key={c.key}
+                  className={`category-btn ${activeCategory === c.key ? "active" : ""}`}
+                  onClick={() => setActiveCategory(c.key)}
+                >
+                  {c.label}
+                </button>
+              ))}
             </div>
           </div>
         </div>
       </div>
+
+      {failed.length > 0 && !loading && (
+        <p style={{ textAlign: "center", color: "#ff9f6b" }}>
+          Couldn't load: {failed.join(", ")} (NASA rate limit or network). Showing what loaded.
+        </p>
+      )}
 
       {loading ? (
         <div className="loading-container-timeline">
           <div className="loading-spinner"></div>
           <p>Loading cosmic events...</p>
         </div>
+      ) : filteredEvents.length === 0 ? (
+        <p style={{ textAlign: "center", opacity: 0.7 }}>No events in this range.</p>
       ) : (
         <div className="timeline-wrapper">
           <VerticalTimeline lineColor="rgba(100, 200, 255, 0.2)">
-            {filteredEvents.map((event, index) => (
+            {filteredEvents.map((event) => (
               <VerticalTimelineElement
-                key={index}
-                date={event.date}
+                key={`${event.type}-${event.id}`}
+                date={event.time ? formatUtcLabel(event.time) : "Unknown"}
                 dateClassName="timeline-date"
                 iconStyle={{ 
                   background: event.color, 
