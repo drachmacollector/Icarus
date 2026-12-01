@@ -44,3 +44,18 @@ export function formatDuration(ms: number): string {
   if (h > 0) return `${h}h ${mm}m`;
   return `${mm}m`;
 }
+
+/**
+ * Turns optional picker dates into a valid DONKI range. A lone end date gets a
+ * 30-day window ending on it (the API default start — 30 days before *today* —
+ * would otherwise fall after the end and return nothing); a lone start date
+ * runs to today; an inverted range is swapped.
+ */
+export function resolveRange(
+  start: Date | null | undefined,
+  end: Date | null | undefined
+): { startDate?: string; endDate?: string } {
+  if (start && end && start > end) [start, end] = [end, start];
+  if (!start && end) start = subDays(end, 30);
+  return { startDate: toDateParam(start), endDate: toDateParam(end) };
+}

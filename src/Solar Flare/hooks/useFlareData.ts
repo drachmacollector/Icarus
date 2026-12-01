@@ -17,6 +17,7 @@ export default function useFlareData({ startDate, endDate }: Options = {}) {
   const [flares, setFlares] = useState<Flare[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const requestId = useRef(0);
 
   const loadData = useCallback(
@@ -30,6 +31,7 @@ export default function useFlareData({ startDate, endDate }: Options = {}) {
         const data = await fetchFlareData({ startDate, endDate });
         if (id !== requestId.current) return; // a newer request superseded this one
 
+        setUpdatedAt(new Date());
         setFlares(
           data.map((event): Flare => {
             const src = parseSourceLocation(event.sourceLocation);
@@ -58,5 +60,5 @@ export default function useFlareData({ startDate, endDate }: Options = {}) {
 
   const refresh = useCallback(() => loadData(true), [loadData]);
 
-  return { flares, loading, error, refresh };
+  return { flares, loading, error, refresh, updatedAt };
 }

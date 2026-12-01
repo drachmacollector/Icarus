@@ -59,3 +59,16 @@ export function flareLetter(cls: string | null | undefined): FlareClassLetter | 
   const c = cls?.trim()[0]?.toUpperCase();
   return c && "ABCMX".includes(c) ? (c as FlareClassLetter) : null;
 }
+
+/**
+ * NOAA Space Weather "R" (radio blackout) scale from peak X-ray flux:
+ * R1 ≥ M1, R2 ≥ M5, R3 ≥ X1, R4 ≥ X10, R5 ≥ X20. Returns 0 below M1.
+ */
+export function radioBlackoutScale(flux: number | null | undefined): 0 | 1 | 2 | 3 | 4 | 5 {
+  if (!flux || flux < 1e-5) return 0;
+  if (flux < 5e-5) return 1;
+  if (flux < 1e-4) return 2;
+  if (flux < 1e-3) return 3;
+  if (flux < 2e-3) return 4;
+  return 5;
+}
