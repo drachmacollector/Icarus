@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { fetchKpSeries, currentKp, upcomingKp } from "../../lib/noaa";
 import { useAsync } from "../../lib/useAsync";
 import { computeGIC, flareProbability24h, type GICResult } from "./gicModel";
-import type { Flare } from "../../lib/types";
+import useFlareData from "../../Solar Flare/hooks/useFlareData";
 
 // ─── Sub-components ────────────────────────────────────────────────────────
 const RISK_META: Record<string, { color: string; glow: string; icon: string; label: string }> = {
@@ -134,14 +134,12 @@ function GICInfoPanel() {
 }
 
 // ─── Main Panel ─────────────────────────────────────────────────────────────
-interface GICPanelProps {
-  flares: Flare[];
-  loading: boolean;
-  /** Length in days of the fetched flare record (default 30). */
-  windowDays?: number;
-}
+/** The forecast always uses the trailing 30 days of flares, independent of any date filter on the page. */
+const RECORD_DAYS = 30;
 
-export default function GICPanel({ flares, loading, windowDays = 30 }: GICPanelProps) {
+export default function GICPanel() {
+  const { flares, loading } = useFlareData();
+  const windowDays = RECORD_DAYS;
   const [expanded, setExpanded] = useState(false);
   const kpState = useAsync(fetchKpSeries, 15 * 60 * 1000);
 

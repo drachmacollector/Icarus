@@ -156,7 +156,7 @@ export default function analysisPage() {
       </div>
 
       {/* GIC Forecast Panel */}
-      <GICPanel flares={flares} loading={loading} />
+      <GICPanel />
 
       <div className="map-layout">
         <div className="map-wrapper">
