@@ -9,7 +9,7 @@ const FALLBACK_IMG =
   "https://images.unsplash.com/photo-1543722530-d2c3201371e7?q=80&w=1174&auto=format&fit=crop";
 
 const SPACE_WEATHER_RE =
-  /solar|sun|flare|cme|coronal|geomagnetic|magnetosphere|aurora|space weather|sunspot|heliophysics|solar wind|parker|proba-3|soho/i;
+  /solar|sun\b|flare|\bcme\b|coronal|geomagnetic|magnetosphere|aurora|space weather|sunspot|heliophysics|solar wind|parker|proba-3|soho/i;
 
 interface Article {
   id: number;

@@ -1,84 +1,70 @@
 // CursorAurora.jsx
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from "react";
 import styled from '@emotion/styled';
+
+interface Particle {
+  x: number;
+  y: number;
+  size: number;
+  hue: number;
+}
+
+const TRAIL_LENGTH = 25;
+const MOVEMENT_THRESHOLD = 5;
+const PARTICLE_SIZE = 20;
+const BASE_HUE = 220; // Deep blue base colour
+const IDLE_MS = 200;
 
 const CursorAurora = () => {
   const [position, setPosition] = useState({ x: -100, y: -100 });
-  const [trail, setTrail] = useState([]);
-  const [isMoving, setIsMoving] = useState(false);
-  const requestRef = useRef();
-  const lastTimeRef = useRef(0);
-  
-  // Aurora settings
-  const trailLength = 25;
-  const movementThreshold = 5;
-  const particleSize = 20;
-  const baseHue = 220; // Deep blue base color
-  const lastPosition = useRef(position);
+  const [trail, setTrail] = useState<Particle[]>([]);
 
-  const updatePosition = (e) => {
-    const newPos = { x: e.clientX, y: e.clientY };
-    setPosition(newPos);
-    
-    // Calculate movement speed
-    const distance = Math.sqrt(
-      Math.pow(newPos.x - lastPosition.current.x, 2) + 
-      Math.pow(newPos.y - lastPosition.current.y, 2)
-    );
+  const pos = useRef({ x: -100, y: -100 });
+  const lastMoveAt = useRef(0);
+  const raf = useRef<number>(0);
+  const lastFade = useRef(0);
 
-    if (distance > movementThreshold) {
-      if (!isMoving) setIsMoving(true);
-      lastPosition.current = newPos;
-    }
-  };
-
-  const animate = (time) => {
-    if (!lastTimeRef.current) lastTimeRef.current = time;
-    const deltaTime = time - lastTimeRef.current;
-    lastTimeRef.current = time;
-
-    // Only update trail when moving
-    if (isMoving) {
-      setTrail(prev => {
-        // Add slight randomness to create wavy effect
-        const jitter = {
-          x: (Math.random() - 0.5) * 10,
-          y: (Math.random() - 0.5) * 10
-        };
-        
-        const newTrail = [{
-          x: position.x + jitter.x,
-          y: position.y + jitter.y,
-          size: particleSize + Math.random() * 10,
-          hue: (baseHue + (Math.random() * 40 - 20)) % 360
-        }, ...prev];
-        
-        return newTrail.slice(0, trailLength);
-      });
-    } else if (trail.length > 0 && deltaTime > 50) {
-      // Fade out trail when not moving
-      setTrail(prev => prev.slice(0, Math.max(0, prev.length - 2)));
-    }
-
-    requestRef.current = requestAnimationFrame(animate);
-  };
-
+  // One listener + one animation loop for the component's lifetime
+  // (previously both were torn down and rebuilt on every mouse move).
   useEffect(() => {
-    window.addEventListener('mousemove', updatePosition);
-    requestRef.current = requestAnimationFrame(animate);
-    
-    return () => {
-      window.removeEventListener('mousemove', updatePosition);
-      cancelAnimationFrame(requestRef.current);
+    const onMove = (e: MouseEvent) => {
+      const dx = e.clientX - pos.current.x;
+      const dy = e.clientY - pos.current.y;
+      if (Math.hypot(dx, dy) > MOVEMENT_THRESHOLD) lastMoveAt.current = performance.now();
+      pos.current = { x: e.clientX, y: e.clientY };
+      setPosition(pos.current);
     };
-  }, [isMoving, position]);
 
-  // Reset movement state after delay
-  useEffect(() => {
-    if (!isMoving) return;
-    const timer = setTimeout(() => setIsMoving(false), 200);
-    return () => clearTimeout(timer);
-  }, [isMoving, position]);
+    const tick = (time: number) => {
+      const moving = time - lastMoveAt.current < IDLE_MS;
+      if (moving) {
+        setTrail((prev) => [
+          {
+            x: pos.current.x + (Math.random() - 0.5) * 10,
+            y: pos.current.y + (Math.random() - 0.5) * 10,
+            size: PARTICLE_SIZE + Math.random() * 10,
+            hue: (BASE_HUE + (Math.random() * 40 - 20)) % 360,
+          },
+          ...prev,
+        ].slice(0, TRAIL_LENGTH));
+      } else if (time - lastFade.current > 50) {
+        lastFade.current = time;
+        // Returning the same array when empty avoids a re-render every frame.
+        setTrail((prev) => (prev.length ? prev.slice(0, Math.max(0, prev.length - 2)) : prev));
+      }
+      raf.current = requestAnimationFrame(tick);
+    };
+
+    window.addEventListener("mousemove", onMove);
+    raf.current = requestAnimationFrame(tick);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      cancelAnimationFrame(raf.current);
+    };
+  }, []);
+
+  const baseHue = BASE_HUE;
+  const trailLength = TRAIL_LENGTH;
 
   return (
     <CursorContainer>

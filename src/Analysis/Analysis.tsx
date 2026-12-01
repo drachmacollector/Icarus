@@ -14,7 +14,7 @@ function toDMS(deg: number | null | undefined, isLat: boolean) {
   const minutesNotTruncated = (absolute - degrees) * 60;
   const minutes = Math.floor(minutesNotTruncated);
   const seconds = Math.floor((minutesNotTruncated - minutes) * 60);
-  let direction = isLat ? (deg >= 0 ? "N" : "S") : (deg >= 0 ? "E" : "W");
+  const direction = isLat ? (deg >= 0 ? "N" : "S") : (deg >= 0 ? "E" : "W");
   return `${degrees}°${minutes}'${seconds}" ${direction}`;
 }
 
@@ -82,7 +82,7 @@ export default function AnalysisPage() {
   };
 
   const flaresToDisplay = useMemo(() => {
-    let result = showOnlyMapped ? flaresWithCoords : filteredFlares;
+    const result = showOnlyMapped ? flaresWithCoords : filteredFlares;
     if (sortOrder === "severity-desc") {
       return [...result].sort((a, b) => getSeverityOrder(b.classType) - getSeverityOrder(a.classType));
     } else if (sortOrder === "severity-asc") {

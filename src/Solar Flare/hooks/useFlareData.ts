@@ -52,9 +52,10 @@ export default function useFlareData({ startDate, endDate }: Options = {}) {
   );
 
   useEffect(() => {
+    const counter = requestId;
     loadData();
     return () => {
-      requestId.current++; // ignore results after unmount / param change
+      counter.current++; // ignore results after unmount / param change
     };
   }, [loadData]);
 

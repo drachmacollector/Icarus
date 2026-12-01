@@ -33,10 +33,11 @@ export function useAsync<T>(fn: () => Promise<T>, refreshMs?: number) {
   }, []);
 
   useEffect(() => {
+    const counter = seq;
     reload();
     const timer = refreshMs ? setInterval(reload, refreshMs) : undefined;
     return () => {
-      seq.current++;
+      counter.current++;
       if (timer) clearInterval(timer);
     };
   }, [reload, refreshMs]);

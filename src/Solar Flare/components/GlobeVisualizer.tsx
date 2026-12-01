@@ -5,7 +5,7 @@ import DatePicker from "react-datepicker";
 import { computeSubsolarPoint } from "../utils/geoUtils";
 import useFlareData from "../hooks/useFlareData";
 import RiskDashboard from "./RiskDashboard";
-import { MIN_EVENT_DATE, resolveRange, toDateParam, formatUtcLabel } from "../../lib/dates";
+import { MIN_EVENT_DATE, resolveRange, formatUtcLabel } from "../../lib/dates";
 import { flareLetter } from "../../lib/solar";
 import type { Flare } from "../../lib/types";
 
@@ -248,14 +248,14 @@ export default function GlobeVisualizer() {
         <div className="info-section">
           <div className="info-title">Classification</div>
           <div className="info-content">
-            C‑class (minor), M‑class (medium), X‑class (major); each step is 10× more powerful.
+            C‑class (minor), M‑class (medium), X‑class (major); each step is 10× more powerful.
           </div>
         </div>
 
         <div className="info-section">
           <div className="info-title">Frequency</div>
           <div className="info-content">
-            During Solar Cycle peaks, you’ll see ~200 M‑class and ~10 X‑class flares per year.
+            During Solar Cycle peaks, you’ll see ~200 M‑class and ~10 X‑class flares per year.
           </div>
         </div>
 
@@ -269,7 +269,7 @@ export default function GlobeVisualizer() {
         <div className="info-section">
           <div className="info-title">Energy Scale</div>
           <div className="info-content">
-            An X1.0 flare releases ~10²⁵ joules—equivalent to billions of Hiroshima bombs.
+            An X1.0 flare releases ~10²⁵ joules—equivalent to billions of Hiroshima bombs.
           </div>
         </div>
       </div>
