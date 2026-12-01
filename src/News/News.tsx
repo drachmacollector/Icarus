@@ -1,60 +1,93 @@
-// src/pages/News.jsx
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type SyntheticEvent } from "react";
 import axios from "axios";
 
-const SPACE_NEWS_API = "https://api.spaceflightnewsapi.net/v4/articles/?limit=50";
-const NASA_RSS = "https://api.rss2json.com/v1/api.json?rss_url=https://www.nasa.gov/rss/dyn/breaking_news.rss";
-const ESA_RSS = "https://api.rss2json.com/v1/api.json?rss_url=https://www.esa.int/rssfeed/Our_Activities";
+const SPACE_NEWS_API = "https://api.spaceflightnewsapi.net/v4/articles/";
+const NASA_RSS =
+  "https://api.rss2json.com/v1/api.json?rss_url=" + encodeURIComponent("https://www.nasa.gov/feed/");
+
+const FALLBACK_IMG =
+  "https://images.unsplash.com/photo-1543722530-d2c3201371e7?q=80&w=1174&auto=format&fit=crop";
+
+const SPACE_WEATHER_RE =
+  /solar|sun|flare|cme|coronal|geomagnetic|magnetosphere|aurora|space weather|sunspot|heliophysics|solar wind|parker|proba-3|soho/i;
+
+interface Article {
+  id: number;
+  title: string;
+  summary?: string;
+  image_url?: string;
+  url: string;
+  news_site?: string;
+  publishedAt: string;
+}
+interface FeedItem {
+  title: string;
+  link: string;
+  pubDate: string;
+}
+
+const dateLabel = (iso: string) => {
+  const d = new Date(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z");
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString();
+};
 
 const News = () => {
-  const [articles, setArticles] = useState([]);
-  const [nasaNews, setNasaNews] = useState([]);
-  const [esaNews, setEsaNews] = useState([]);
+  const [articles, setArticles] = useState<Article[]>([]);
+  const [nasaNews, setNasaNews] = useState<FeedItem[]>([]);
+  const [esaNews, setEsaNews] = useState<Article[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [weatherOnly, setWeatherOnly] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const articlesPerPage = 8;
   const [loading, setLoading] = useState(true);
-  const [filteredArticles, setFilteredArticles] = useState([]);
+  const [failed, setFailed] = useState<string[]>([]);
 
   useEffect(() => {
-    const fetchAllNews = async () => {
-      try {
-        const [spaceRes, nasaRes, esaRes] = await Promise.all([
-          axios.get(SPACE_NEWS_API),
-          axios.get(NASA_RSS),
-          axios.get(ESA_RSS),
-        ]);
+    let active = true;
+    (async () => {
+      // One broken feed must not take the whole page down.
+      const [space, nasa, esa] = await Promise.allSettled([
+        axios.get(SPACE_NEWS_API, { params: { limit: 50 }, timeout: 20000 }),
+        axios.get(NASA_RSS, { timeout: 20000 }),
+        axios.get(SPACE_NEWS_API, { params: { limit: 5, news_site: "ESA" }, timeout: 20000 }),
+      ]);
+      if (!active) return;
 
-        setArticles(spaceRes.data.results);
-        setFilteredArticles(spaceRes.data.results);
-        setNasaNews(nasaRes.data.items);
-        setEsaNews(esaRes.data.items);
-      } catch (err) {
-        console.error("Error fetching news:", err);
-      } finally {
-        setLoading(false);
-      }
+      const bad: string[] = [];
+      if (space.status === "fulfilled") setArticles(space.value.data?.results ?? []);
+      else bad.push("Space News");
+      if (nasa.status === "fulfilled" && nasa.value.data?.status === "ok") setNasaNews(nasa.value.data.items ?? []);
+      else bad.push("NASA");
+      if (esa.status === "fulfilled") setEsaNews(esa.value.data?.results ?? []);
+      else bad.push("ESA");
+      setFailed(bad);
+      setLoading(false);
+    })();
+    return () => {
+      active = false;
     };
-    fetchAllNews();
   }, []);
 
-  useEffect(() => {
-    const filtered = articles.filter((article) =>
-      article.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      article.summary.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-    setFilteredArticles(filtered);
-    setCurrentPage(1);
-  }, [searchTerm, articles]);
+  const filteredArticles = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return articles.filter((a) => {
+      const text = `${a.title} ${a.summary ?? ""}`;
+      if (weatherOnly && !SPACE_WEATHER_RE.test(text)) return false;
+      return !q || text.toLowerCase().includes(q);
+    });
+  }, [articles, searchTerm, weatherOnly]);
+
+  // Back to page 1 whenever the filter changes.
+  useEffect(() => setCurrentPage(1), [searchTerm, weatherOnly]);
 
   const indexOfLast = currentPage * articlesPerPage;
   const indexOfFirst = indexOfLast - articlesPerPage;
   const currentArticles = filteredArticles.slice(indexOfFirst, indexOfLast);
-  const totalPages = Math.ceil(filteredArticles.length / articlesPerPage);
+  const totalPages = Math.max(1, Math.ceil(filteredArticles.length / articlesPerPage));
 
   // Handle image loading errors
-  const handleImageError = (e) => {
-    e.target.src = "https://images.unsplash.com/photo-1543722530-d2c3201371e7?q=80&w=1174&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D";
+  const handleImageError = (e: SyntheticEvent<HTMLImageElement>) => {
+    if (e.currentTarget.src !== FALLBACK_IMG) e.currentTarget.src = FALLBACK_IMG;
   };
 
   return (
@@ -72,16 +105,29 @@ const News = () => {
               className="search-input"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
+              aria-label="Search space news"
             />
             <span className="search-icon">🔍</span>
           </div>
           <div className="source-badges">
+            <button
+              className={`badge ${weatherOnly ? "nasa" : ""}`}
+              onClick={() => setWeatherOnly((v) => !v)}
+              aria-pressed={weatherOnly}
+              style={{ cursor: "pointer" }}
+            >
+              ☀️ Space weather only
+            </button>
             <div className="badge nasa">NASA</div>
             <div className="badge esa">ESA</div>
             <div className="badge space-api">Space API</div>
           </div>
         </div>
       </div>
+
+      {failed.length > 0 && !loading && (
+        <p style={{ textAlign: "center", color: "#ff9f6b" }}>Couldn't load: {failed.join(", ")}.</p>
+      )}
 
       {loading ? (
         <div className="loading-container-news">
@@ -90,23 +136,26 @@ const News = () => {
         </div>
       ) : (
         <>
+          {currentArticles.length === 0 && (
+            <p style={{ textAlign: "center", opacity: 0.7 }}>No articles match your filters.</p>
+          )}
           <div className="news-grid">
             {currentArticles.map((article) => (
               <div key={article.id} className="news-card">
                 <div className="card-image">
                   <img
-                    src={article.image_url || "https://images.unsplash.com/photo-1543722530-d2c3201371e7?q=80&w=1174&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D"}
+                    src={article.image_url || FALLBACK_IMG}
                     alt={article.title}
                     onError={handleImageError}
                   />
                 </div>
                 <div className="card-content">
                   <div className="card-header">
-                    <span className="source-tag">Space News API</span>
-                    <span className="date">{new Date(article.publishedAt).toLocaleDateString()}</span>
+                    <span className="source-tag">{article.news_site ?? "Space News API"}</span>
+                    <span className="date">{dateLabel(article.publishedAt)}</span>
                   </div>
                   <h2>{article.title}</h2>
-                  <p>{article.summary.substring(0, 150)}...</p>
+                  <p>{(article.summary ?? "").length > 150 ? `${article.summary!.slice(0, 150)}…` : article.summary}</p>
                   <div className="card-footer">
                     <a href={article.url} target="_blank" rel="noopener noreferrer" className="read-more">
                       Explore Article
@@ -188,7 +237,7 @@ const News = () => {
                     className="rss-item"
                   >
                     <span className="rss-title">{item.title}</span>
-                    <span className="rss-date">{new Date(item.pubDate).toLocaleDateString()}</span>
+                    <span className="rss-date">{dateLabel(item.pubDate)}</span>
                   </a>
                 ))}
               </div>
@@ -200,16 +249,16 @@ const News = () => {
                 <h2>ESA Latest Updates</h2>
               </div>
               <div className="rss-list">
-                {esaNews.slice(0, 5).map((item, i) => (
-                  <a 
-                    key={i} 
-                    href={item.link} 
-                    target="_blank" 
+                {esaNews.slice(0, 5).map((item) => (
+                  <a
+                    key={item.id}
+                    href={item.url}
+                    target="_blank"
                     rel="noopener noreferrer"
                     className="rss-item"
                   >
                     <span className="rss-title">{item.title}</span>
-                    <span className="rss-date">{new Date(item.pubDate).toLocaleDateString()}</span>
+                    <span className="rss-date">{dateLabel(item.publishedAt)}</span>
                   </a>
                 ))}
               </div>
