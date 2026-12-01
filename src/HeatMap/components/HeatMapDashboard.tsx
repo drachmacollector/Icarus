@@ -1,48 +1,30 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import DatePicker from 'react-datepicker';
 import useFlareData from '../../Solar Flare/hooks/useFlareData';
 import useCmeData from '../../CME/hooks/useCmeData';
 import { buildHeatmapPoints } from '../utils/heatmapUtils';
 import HeatMapGlobe from './HeatMapGlobe';
+import { MIN_EVENT_DATE, resolveRange } from '../../lib/dates';
 
 export default function HeatMapDashboard() {
   // Date range state
-  const [startDate, setStartDate] = useState(null);
-  const [endDate, setEndDate] = useState(null);
-  
+  const [startDate, setStartDate] = useState<Date | null>(null);
+  const [endDate, setEndDate] = useState<Date | null>(null);
+
   // Toggles
   const [showFlares, setShowFlares] = useState(true);
   const [showCmes, setShowCmes] = useState(true);
   const [showInfo, setShowInfo] = useState(true);
-  const infoPanelRef = useRef(null);
 
-  // Load raw data
-  const { flares } = useFlareData({
-    startDate: startDate?.toISOString().slice(0, 10),
-    endDate: endDate?.toISOString().slice(0, 10)
-  });
-  const { cmes } = useCmeData({
-    startDate: startDate?.toISOString().slice(0, 10),
-    endDate: endDate?.toISOString().slice(0, 10)
-  });
+  const range = useMemo(() => resolveRange(startDate, endDate), [startDate, endDate]);
+  const { flares, loading: flaresLoading } = useFlareData(range);
+  const { cmes, loading: cmesLoading } = useCmeData(range);
 
   // Combine data based on toggles
-  const points = useMemo(() => {
-    const f = showFlares ? flares : [];
-    const c = showCmes ? cmes : [];
-    return buildHeatmapPoints(f, c);
-  }, [flares, cmes, showFlares, showCmes]);
-
-  // Handle info panel animation
-  useEffect(() => {
-    if (showInfo) {
-      infoPanelRef.current.style.transform = 'translateX(0)';
-      infoPanelRef.current.style.opacity = '1';
-    } else {
-      infoPanelRef.current.style.transform = 'translateX(100%)';
-      infoPanelRef.current.style.opacity = '0';
-    }
-  }, [showInfo]);
+  const points = useMemo(
+    () => buildHeatmapPoints(showFlares ? flares : [], showCmes ? cmes : []),
+    [flares, cmes, showFlares, showCmes]
+  );
 
   return (
     <div className="heatmap-dashboard">
@@ -57,11 +39,11 @@ export default function HeatMapDashboard() {
           <label>Start Date</label>
           <DatePicker
             selected={startDate}
-            onChange={setStartDate}
+            onChange={(d: Date | null) => setStartDate(d)}
             dateFormat="yyyy-MM-dd"
             placeholderText="Last 30 days"
             maxDate={new Date()}
-            minDate={new Date("2010-01-01")}
+            minDate={MIN_EVENT_DATE}
             className="datepicker-input"
             showYearDropdown
             scrollableYearDropdown
@@ -73,11 +55,11 @@ export default function HeatMapDashboard() {
           <label>End Date</label>
           <DatePicker
             selected={endDate}
-            onChange={setEndDate}
+            onChange={(d: Date | null) => setEndDate(d)}
             dateFormat="yyyy-MM-dd"
             placeholderText="Today"
             maxDate={new Date()}
-            minDate={new Date("2010-01-01")}
+            minDate={MIN_EVENT_DATE}
             className="datepicker-input"
             showYearDropdown
             scrollableYearDropdown
@@ -93,7 +75,7 @@ export default function HeatMapDashboard() {
               onChange={() => setShowFlares(v => !v)}
               id="flr"
             />
-            <label htmlFor="flr">Show Solar Flares ({flares.length})</label>
+            <label htmlFor="flr">Show Solar Flares ({flares.filter((f) => f.lat !== null).length} mapped)</label>
           </div>
         </div>
 
@@ -105,17 +87,32 @@ export default function HeatMapDashboard() {
               onChange={() => setShowCmes(v => !v)}
               id="cme"
             />
-            <label htmlFor="cme">Show CMEs ({cmes.length})</label>
+            <label htmlFor="cme">Show CMEs ({cmes.filter((c) => c.lat !== null).length} mapped)</label>
           </div>
         </div>
 
         <div className="stats">
           <strong>Total points:</strong> {points.length}
+          {(flaresLoading || cmesLoading) && <span className="ix-muted"> · loading…</span>}
+          {!showInfo && (
+            <div>
+              <button className="close-info" style={{ width: "auto" }} onClick={() => setShowInfo(true)}>
+                ℹ︎ Show guide
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* === Information Panel - Made smaller and more subtle === */}
-      <div className="heatmap-info-panel" ref={infoPanelRef}>
+      <div
+        className="heatmap-info-panel"
+        style={{
+          transform: showInfo ? "translateX(0)" : "translateX(100%)",
+          opacity: showInfo ? 1 : 0,
+          pointerEvents: showInfo ? "auto" : "none",
+        }}
+      >
         <div className="info-header-heatmap">
           <h3>Understanding the Heatmap</h3>
           <button 
@@ -131,7 +128,7 @@ export default function HeatMapDashboard() {
             <div className="color-indicator red"></div>
             <h4>Clusters of Activity</h4>
           </div>
-          <p>Red peaks show solar flares + CMEs originating within a few degrees.</p>
+          <p>Red peaks show flares and CMEs originating within a few degrees of each other.</p>
         </div>
         
         <div className="info-section-heatmap">
@@ -147,7 +144,7 @@ export default function HeatMapDashboard() {
             <div className="color-indicator green"></div>
             <h4>3D Hills</h4>
           </div>
-          <p>Altitudes show where solar activity concentrates for quick spotting of trouble zones.</p>
+          <p>Height is weighted by flare class (C1 = 1, M1 = 2, X1 = 3) and CME speed (500 km/s = 1), so one X-flare outweighs several C-flares.</p>
         </div>
       </div>
 

@@ -1,25 +1,36 @@
-// src/HeatMap/utils/heatmapUtils.js
+import { flareClassToFlux } from "../../lib/solar";
+import type { Cme, Flare } from "../../lib/types";
+
+export interface HeatPoint {
+  lat: number;
+  lng: number;
+  weight: number;
+}
+
+/** Flare weight on a log scale: C1 = 1, M1 = 2, X1 = 3 (B/A flares count as little). */
+export function flareWeight(classType?: string): number {
+  const flux = flareClassToFlux(classType);
+  if (!flux) return 0.3;
+  return Math.min(5, Math.max(0.2, 1 + Math.log10(flux / 1e-6)));
+}
+
+/** CME weight grows with speed: 500 km/s = 1, 1000 km/s = 2 (clamped to 0.3–3). */
+export function cmeWeight(speedKmS: number): number {
+  return Math.min(3, Math.max(0.3, speedKmS / 500));
+}
 
 /**
- * Merge flare & CME arrays into heatmap points of equal weight.
- * @param {Array} flares each with {lat, lng}
- * @param {Array} cmes   each with {lat, lng}
- * @returns {Array<{lat:number,lng:number,weight:number}>}
+ * Merge flares and CMEs into weighted heatmap points. Events without a known
+ * position are skipped, so a CME lacking a direction can't pile up at (0°, 0°).
  */
-export function buildHeatmapPoints(flares = [], cmes = []) {
-  const pts = [];
+export function buildHeatmapPoints(flares: Flare[] = [], cmes: Cme[] = []): HeatPoint[] {
+  const pts: HeatPoint[] = [];
 
-  flares.forEach(f => {
-    if (f.lat != null && f.lng != null) {
-      pts.push({ lat: f.lat, lng: f.lng, weight: 1 });
-    }
-  });
-
-  cmes.forEach(c => {
-    if (c.lat != null && c.lng != null) {
-      pts.push({ lat: c.lat, lng: c.lng, weight: 1 });
-    }
-  });
-
+  for (const f of flares) {
+    if (f.lat != null && f.lng != null) pts.push({ lat: f.lat, lng: f.lng, weight: flareWeight(f.classType) });
+  }
+  for (const c of cmes) {
+    if (c.lat != null && c.lng != null) pts.push({ lat: c.lat, lng: c.lng, weight: cmeWeight(c.analysis.speed) });
+  }
   return pts;
 }

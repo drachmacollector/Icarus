@@ -1,20 +1,13 @@
-// src/HeatMap/hooks/useHeatmapData.js
-import { useMemo } from 'react';
-import useFlareData from '../../Solar Flare/hooks/useFlareData';
-import useCmeData from '../../CME/hooks/useCmeData';
-import { buildHeatmapPoints } from '../utils/heatmapUtils';
+import { useMemo } from "react";
+import useFlareData from "../../Solar Flare/hooks/useFlareData";
+import useCmeData from "../../CME/hooks/useCmeData";
+import { buildHeatmapPoints } from "../utils/heatmapUtils";
 
-/**
- * Hook that fetches flare & CME data and builds a unified heatmap point array.
- */
-export default function useHeatmapData({ startDate, endDate } = {}) {
-  const { flares } = useFlareData({ startDate, endDate });
-  const { cmes }   = useCmeData({ startDate, endDate });
+/** Fetches flares and CMEs and builds a unified, weighted heatmap point array. */
+export default function useHeatmapData(range: { startDate?: string; endDate?: string } = {}) {
+  const { flares } = useFlareData(range);
+  const { cmes } = useCmeData(range);
 
-  const heatmapPoints = useMemo(
-    () => buildHeatmapPoints(flares, cmes),
-    [flares, cmes]
-  );
-
-  return { points: heatmapPoints };
+  const points = useMemo(() => buildHeatmapPoints(flares, cmes), [flares, cmes]);
+  return { points };
 }
