@@ -58,7 +58,8 @@ export default function AuroraGlobe({ kpEntry, ovation, showOval = true }: Props
         globeImageUrl="//unpkg.com/three-globe/example/img/earth-night.jpg"
         backgroundColor="rgba(0,0,0,0)"
         showAtmosphere
-        atmosphereColor="rgba(100,150,255,0.2)"
+        atmosphereColor="#6496ff"
+        atmosphereAltitude={0.12}
         pathsData={paths}
         pathPointLat={(p) => (p as [number, number])[0]}
         pathPointLng={(p) => (p as [number, number])[1]}

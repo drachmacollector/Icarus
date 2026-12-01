@@ -1,5 +1,5 @@
 import axios from "axios";
-import { DONKI_BASE, NASA_API_KEY } from "./config";
+import { DONKI_BASE, DONKI_MIRROR, NASA_API_KEY } from "./config";
 import { utcDateString } from "./dates";
 
 const TTL_MS = 10 * 60 * 1000;
@@ -33,11 +33,18 @@ export function fetchDonki<T = unknown>(
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.promise as Promise<T[]>;
 
-  const promise = axios
-    .get(`${DONKI_BASE}/${endpoint}`, {
+  const viaGateway = () =>
+    axios.get(`${DONKI_BASE}/${endpoint}`, {
       params: { startDate, endDate, api_key: NASA_API_KEY },
       timeout: 60000,
-    })
+    });
+  // CCMC's own keyless web service: used when the api.nasa.gov gateway is
+  // rate-limited (DEMO_KEY allows only a handful of calls per hour) or down.
+  const viaMirror = () =>
+    axios.get(`${DONKI_MIRROR}/${endpoint}`, { params: { startDate, endDate }, timeout: 60000 });
+
+  const promise = viaGateway()
+    .catch(() => viaMirror())
     .then((res) => (Array.isArray(res.data) ? (res.data as T[]) : []))
     .catch((err) => {
       cache.delete(key);

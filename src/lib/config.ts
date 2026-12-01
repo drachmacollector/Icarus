@@ -8,3 +8,4 @@ export const NASA_API_KEY: string =
 
 export const DONKI_BASE = "https://api.nasa.gov/DONKI";
 export const SWPC_BASE = "https://services.swpc.noaa.gov";
+export const DONKI_MIRROR = "https://kauai.ccmc.gsfc.nasa.gov/DONKI/WS/get";

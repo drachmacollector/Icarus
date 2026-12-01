@@ -18,7 +18,7 @@ interface Article {
   image_url?: string;
   url: string;
   news_site?: string;
-  publishedAt: string;
+  published_at: string;
 }
 interface FeedItem {
   title: string;
@@ -26,7 +26,8 @@ interface FeedItem {
   pubDate: string;
 }
 
-const dateLabel = (iso: string) => {
+const dateLabel = (iso?: string) => {
+  if (!iso) return "";
   const d = new Date(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z");
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString();
 };
@@ -152,7 +153,7 @@ const News = () => {
                 <div className="card-content">
                   <div className="card-header">
                     <span className="source-tag">{article.news_site ?? "Space News API"}</span>
-                    <span className="date">{dateLabel(article.publishedAt)}</span>
+                    <span className="date">{dateLabel(article.published_at)}</span>
                   </div>
                   <h2>{article.title}</h2>
                   <p>{(article.summary ?? "").length > 150 ? `${article.summary!.slice(0, 150)}…` : article.summary}</p>
@@ -258,7 +259,7 @@ const News = () => {
                     className="rss-item"
                   >
                     <span className="rss-title">{item.title}</span>
-                    <span className="rss-date">{dateLabel(item.publishedAt)}</span>
+                    <span className="rss-date">{dateLabel(item.published_at)}</span>
                   </a>
                 ))}
               </div>
