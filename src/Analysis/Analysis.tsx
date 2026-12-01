@@ -1,12 +1,13 @@
 import React, { useState, useMemo } from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import DatePicker from "react-datepicker";
-import { format } from "date-fns";
 import useFlareData from "../Solar Flare/hooks/useFlareData";
 import useCmeData from "../CME/hooks/useCmeData";
 import GICPanel from "./GIC/GICPanel";
+import { MIN_EVENT_DATE, resolveRange, toDateParam, formatUtcLabel } from "../lib/dates";
+import { cmeSeverity } from "../CME/utils/cmeUtils";
 
-function toDMS(deg, isLat) {
+function toDMS(deg: number | null | undefined, isLat: boolean) {
   if (deg === null || deg === undefined) return "Unknown";
   const absolute = Math.abs(deg);
   const degrees = Math.floor(absolute);
@@ -17,36 +18,32 @@ function toDMS(deg, isLat) {
   return `${degrees}°${minutes}'${seconds}" ${direction}`;
 }
 
-export default function analysisPage() {
-  const [selectedDate, setSelectedDate] = useState(null);
-  const [startDate, setStartDate] = useState(null);
-  const [endDate, setEndDate] = useState(null);
+export default function AnalysisPage() {
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [startDate, setStartDate] = useState<Date | null>(null);
+  const [endDate, setEndDate] = useState<Date | null>(null);
   const [showOnlyMapped, setShowOnlyMapped] = useState(true);
   const [sortOrder, setSortOrder] = useState("default");
   const [showCMEs, setShowCMEs] = useState(false);
 
-  const { flares, loading, error } = useFlareData({
-    startDate: startDate ? format(startDate, "yyyy-MM-dd") : undefined,
-    endDate: endDate ? format(endDate, "yyyy-MM-dd") : undefined
-  });
+  const range = useMemo(() => resolveRange(startDate, endDate), [startDate, endDate]);
+  const { flares, loading, error } = useFlareData(range);
+  const { cmes, loading: loadingCMEs, error: errorCMEs } = useCmeData(range);
 
-  const { cmes, loading: loadingCMEs, error: errorCMEs } = useCmeData({
-    startDate: startDate ? format(startDate, "yyyy-MM-dd") : undefined,
-    endDate: endDate ? format(endDate, "yyyy-MM-dd") : undefined
-  });
-
+  // DONKI times are UTC, so compare UTC calendar days with the chosen day.
   const filteredFlares = useMemo(() => {
-    if (!selectedDate) return flares;
-    return flares.filter(f => new Date(f.peakTime).toDateString() === selectedDate.toDateString());
+    const day = toDateParam(selectedDate);
+    if (!day) return flares;
+    return flares.filter((f) => f.peakTime?.slice(0, 10) === day);
   }, [flares, selectedDate]);
 
-  const flaresWithCoords = filteredFlares.filter(f => f.lat !== null && f.lng !== null);
-  const flaresWithoutCoords = filteredFlares.filter(f => f.lat === null || f.lng === null);
+  const filteredCmes = useMemo(() => {
+    const day = toDateParam(selectedDate);
+    if (!day) return cmes;
+    return cmes.filter((c) => c.startTime?.slice(0, 10) === day);
+  }, [cmes, selectedDate]);
 
-  const uniqueDates = useMemo(() => {
-    const dateSet = new Set(flares.map(f => new Date(f.peakTime).toDateString()));
-    return [...dateSet].sort((a, b) => new Date(b) - new Date(a));
-  }, [flares]);
+  const flaresWithCoords = filteredFlares.filter(f => f.lat !== null && f.lng !== null);
 
   const resetDateRange = () => {
     setStartDate(null);
@@ -54,7 +51,7 @@ export default function analysisPage() {
     setSelectedDate(null);
   };
 
-  const getSeverityClass = (classType) => {
+  const getSeverityClass = (classType?: string) => {
     if (!classType) return "mild";
     if (classType.startsWith("X")) return "major";
     if (classType.startsWith("M")) return "moderate";
@@ -62,7 +59,7 @@ export default function analysisPage() {
     return "mild";
   };
 
-  const getSeverityLabel = (classType) => {
+  const getSeverityLabel = (classType?: string) => {
     if (!classType) return "Mild";
     if (classType.startsWith("X")) return "Major";
     if (classType.startsWith("M")) return "Moderate";
@@ -70,7 +67,7 @@ export default function analysisPage() {
     return "Mild";
   };
 
-  const getSeverityOrder = (classType) => {
+  const getSeverityOrder = (classType?: string) => {
     if (!classType) return 0;
     if (classType.startsWith("X")) return 4;
     if (classType.startsWith("M")) return 3;
@@ -78,18 +75,10 @@ export default function analysisPage() {
     return 1;
   };
 
-  const getCmeSeverityClass = (speed) => {
-  if (speed > 1000) return "major";
-  if (speed > 500) return "moderate";
-  if (speed > 0) return "minor";
-  return "mild";
-};
-
-
-  const getCmeSeverityLabel = (speed) => {
-    if (speed > 1000) return "Major";
-    if (speed > 500) return "Moderate";
-    return "Minor";
+  const getCmeSeverityClass = (speed: number) => (speed > 0 ? cmeSeverity(speed) : "mild");
+  const getCmeSeverityLabel = (speed: number) => {
+    const sev = cmeSeverity(speed);
+    return sev[0].toUpperCase() + sev.slice(1);
   };
 
   const flaresToDisplay = useMemo(() => {
@@ -102,7 +91,7 @@ export default function analysisPage() {
     return result;
   }, [showOnlyMapped, filteredFlares, flaresWithCoords, sortOrder]);
 
-  const cmesToDisplay = useMemo(() => cmes || [], [cmes]);
+  const cmesToDisplay = filteredCmes;
   const mapData = showCMEs ? cmesToDisplay : flaresToDisplay;
 
   return (
@@ -123,10 +112,10 @@ export default function analysisPage() {
             <div className="date-label">Start Date</div>
             <DatePicker
               selected={startDate}
-              onChange={setStartDate}
+              onChange={(d: Date | null) => setStartDate(d)}
               dateFormat="yyyy-MM-dd"
               maxDate={new Date()}
-              minDate={new Date("2010-01-01")}
+              minDate={MIN_EVENT_DATE}
               placeholderText="Start Date"
               className="datepicker"
               showYearDropdown
@@ -138,10 +127,10 @@ export default function analysisPage() {
             <label className="date-label">End Date</label>
             <DatePicker
               selected={endDate}
-              onChange={setEndDate}
+              onChange={(d: Date | null) => setEndDate(d)}
               dateFormat="yyyy-MM-dd"
               maxDate={new Date()}
-              minDate={startDate || new Date("2010-01-01")}
+              minDate={startDate ?? MIN_EVENT_DATE}
               placeholderText="End Date"
               className="datepicker"
               showYearDropdown
@@ -166,7 +155,7 @@ export default function analysisPage() {
               <div className="legend-item"><div className="legend-color major"></div><span>X-Class (Major)</span></div>
               <div className="legend-item"><div className="legend-color moderate"></div><span>M-Class (Moderate)</span></div>
               <div className="legend-item"><div className="legend-color minor"></div><span>C-Class (Minor)</span></div>
-              <div className="legend-item"><div className="legend-color mild"></div><span>B-Class (Mild)</span></div>
+              <div className="legend-item"><div className="legend-color mild"></div><span>A/B-Class (Mild)</span></div>
             </div>
           </div>
 
@@ -175,14 +164,14 @@ export default function analysisPage() {
               url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
               attribution='&copy; <a href="https://carto.com/">CARTO</a>'
             />
-            {mapData.map((event, idx) => {
+            {mapData.map((event: any, idx) => {
               if (event.lat !== null && event.lng !== null) {
                 if (showCMEs) {
                   const severityClass = getCmeSeverityClass(event.analysis?.speed || 0);
                   const color = severityClass === "major" ? "red" : severityClass === "moderate" ? "orange" : "green";
                   return (
                     <CircleMarker
-                      key={idx}
+                      key={event.activityID ?? event.flrID ?? idx}
                       center={[event.lat, event.lng]}
                       radius={6}
                       color={color}
@@ -193,6 +182,7 @@ export default function analysisPage() {
                         <strong>ID:</strong> {event.activityID} <br />
                         <strong>Speed:</strong> {Math.round(event.analysis?.speed || 0)} km/s <br />
                         <strong>Start:</strong> {new Date(event.startTime).toUTCString()} <br />
+                        {event.analysis?.earthDirected && <><strong>Earth-directed</strong> <br /></>}
                       </Popup>
                     </CircleMarker>
                   );
@@ -201,7 +191,7 @@ export default function analysisPage() {
                   const color = severityClass === "major" ? "red" : severityClass === "moderate" ? "orange" : severityClass === "minor" ? "green" : "gray";
                   return (
                     <CircleMarker
-                      key={idx}
+                      key={event.activityID ?? event.flrID ?? idx}
                       center={[event.lat, event.lng]}
                       radius={severityClass === "major" ? 8 : severityClass === "moderate" ? 6 : severityClass === "minor" ? 5 : 4}
                       color={color}
@@ -242,7 +232,7 @@ export default function analysisPage() {
               <label className="control-label">Select Observation Date</label>
               <DatePicker
                 selected={selectedDate}
-                onChange={date => setSelectedDate(date)}
+                onChange={(date: Date | null) => setSelectedDate(date)}
                 dateFormat="yyyy-MM-dd"
                 placeholderText="Choose a date"
                 className="datepicker"
@@ -304,12 +294,12 @@ export default function analysisPage() {
 
           <div className="flare-grid">
             {showCMEs ? (
-              cmesToDisplay.map((cme, idx) => {
+              cmesToDisplay.map((cme) => {
                 const speed = cme.analysis?.speed || 0;
                 const severityClass = getCmeSeverityClass(speed);
                 const severityLabel = getCmeSeverityLabel(speed);
                 return (
-                  <div key={idx} className={`flare-card ${severityClass}`}>
+                  <div key={cme.activityID} className={`flare-card ${severityClass}`}>
                     <div className="flare-card-header">
                       <h4 className="flare-class">CME Event</h4>
                       <span className={`severity ${severityClass}`}>{severityLabel}</span>
@@ -317,7 +307,7 @@ export default function analysisPage() {
                     <div className="flare-details">
                       <div className="detail-group"><span className="detail-label">Start:</span><span className="detail-value">{new Date(cme.startTime).toUTCString()}</span></div>
                       <div className="detail-group"><span className="detail-label">Speed:</span><span className="detail-value">{Math.round(speed)} km/s</span></div>
-                      <div className="detail-group"><span className="detail-label">Arrival:</span><span className="detail-value">{cme.analysis?.arrivalTime || "Unknown"}</span></div>
+                      <div className="detail-group"><span className="detail-label">Arrival:</span><span className="detail-value">{cme.analysis?.arrivalTime ? `${formatUtcLabel(cme.analysis.arrivalTime)}${cme.analysis.arrivalIsModelled ? "" : " (est.)"}` : "Not Earth-directed"}</span></div>
                     </div>
                     <div className="flare-instruments">
                       <a href={cme.link} target="_blank" rel="noreferrer">🔗 CME Details</a>
