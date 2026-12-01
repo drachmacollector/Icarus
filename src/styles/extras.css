@@ -26,3 +26,60 @@
 }
 
 .ix-muted { opacity: 0.6; font-size: 0.8em; }
+
+/* ── Live conditions page ─────────────────────────────────────────────── */
+.ix-live {
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 6rem 1.5rem 3rem;
+  background: linear-gradient(135deg, #0c0e1b 0%, #1a1d2e 100%);
+  color: #e0f0ff;
+  font-family: 'Montserrat', sans-serif;
+  overflow-y: auto;
+}
+.ix-live-header { max-width: 1100px; margin: 0 auto 1.5rem; }
+.ix-live-header h1 { margin: 0 0 0.3rem; font-weight: 300; font-size: 2.2rem; }
+.ix-live-header p { margin: 0.2rem 0; opacity: 0.7; font-size: 0.9rem; }
+.ix-live-error { color: #ff8a8a; opacity: 1 !important; }
+.ix-live-error button { background: none; border: 1px solid currentColor; color: inherit; border-radius: 6px; cursor: pointer; }
+
+.ix-live-grid {
+  max-width: 1100px;
+  margin: 0 auto 2rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+}
+.ix-live-card {
+  padding: 1.1rem 1.2rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 4px solid #2ed573;
+  backdrop-filter: blur(8px);
+}
+.ix-live-card.ix-tone-warn { border-left-color: #ffd700; }
+.ix-live-card.ix-tone-bad  { border-left-color: #ff4d6d; }
+.ix-live-label { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.65; }
+.ix-live-value { font-size: 2rem; font-weight: 300; margin: 0.25rem 0; }
+.ix-live-unit { font-size: 0.9rem; opacity: 0.6; }
+.ix-live-note { font-size: 0.78rem; opacity: 0.6; }
+
+.ix-live-alerts { max-width: 1100px; margin: 0 auto; }
+.ix-live-alerts h2 { font-weight: 300; font-size: 1.4rem; }
+.ix-live-alert {
+  margin: 0.5rem 0;
+  padding: 0.7rem 1rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ix-live-alert summary { cursor: pointer; font-size: 0.9rem; }
+.ix-live-alert pre {
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 0.82rem;
+  opacity: 0.8;
+  margin: 0.6rem 0 0;
+}
+.ix-live a { color: #7fc4ff; }

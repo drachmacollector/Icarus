@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 
 export default function Navbar() {
@@ -15,11 +15,19 @@ export default function Navbar() {
     hideTimerRef.current = setTimeout(() => setShowDropdown(false), 150);
   };
 
+  // Don't fire a state update after unmount, and close the menu on navigation.
+  useEffect(() => () => { if (hideTimerRef.current) clearTimeout(hideTimerRef.current); }, []);
+  useEffect(() => setShowDropdown(false), [location.pathname]);
+
   return (
     <nav className="navbar">
       <div className="navbar-links">
         <Link to="/" className={`nav-link ${location.pathname === "/" ? "active" : ""}`}>
           Home
+        </Link>
+
+        <Link to="/Live" className={`nav-link ${location.pathname === "/Live" ? "active" : ""}`}>
+          Live
         </Link>
 
         <Link to="/News" className={`nav-link ${location.pathname === "/News" ? "active" : ""}`}>
@@ -49,6 +57,7 @@ export default function Navbar() {
               <Link to="/HeatMapDashboard" className="dropdown-item" onClick={() => setShowDropdown(false)}>Heat Map</Link>
               <Link to="/AuroraForecast" className="dropdown-item" onClick={() => setShowDropdown(false)}>Auroras</Link>
               <Link to="/Kp" className="dropdown-item" onClick={() => setShowDropdown(false)}>Kp Index</Link>
+              <Link to="/Risk" className="dropdown-item" onClick={() => setShowDropdown(false)}>Radio Blackout Risk</Link>
               
             </div>
           )}
