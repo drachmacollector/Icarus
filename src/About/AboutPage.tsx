@@ -14,7 +14,8 @@ import {
   FaRocket,
   FaLightbulb,
   FaUsers,
-  FaChevronDown
+  FaChevronDown,
+  FaBolt
 } from "react-icons/fa";
 
 const features = [
@@ -45,8 +46,14 @@ const features = [
   {
     icon: <FaGlobe />,
     title: "Global Heatmap",
-    description: "Visual heatmaps of radiation and geomagnetic disturbances.",
-    api: "NOAA Real-Time Geomagnetic Data"
+    description: "Density heatmap of where flares and CMEs originate, weighted by flare class and CME speed.",
+    api: "NASA DONKI API - Solar Flares and CME Endpoints"
+  },
+  {
+    icon: <FaBolt />,
+    title: "Space Weather Now",
+    description: "Live Kp, X-ray class, solar wind, IMF Bz, NOAA R/S/G scales and official SWPC alerts.",
+    api: "NOAA SWPC (GOES X-ray, DSCOVR/ACE solar wind, alerts)"
   },
   {
     icon: <FaStream />,
@@ -143,7 +150,7 @@ const AboutPage = () => {
         <section className="impact-section" data-aos="fade-up">
   <h2>🌍 What Our App Helps With</h2>
   <p>
-    The <strong>Radio Blackout Dashboard</strong> is a next-gen platform for real-time space weather visualization. It collects, interprets, and displays data from authoritative sources like <a href="https://www.nasa.gov" target="_blank" rel="noopener noreferrer">NASA</a>, <a href="https://www.swpc.noaa.gov" target="_blank" rel="noopener noreferrer">NOAA</a>, and <a href="https://www.esa.int" target="_blank" rel="noopener noreferrer">ESA</a>. Our system brings you detailed insights on phenomena such as:
+    <strong>Icarus</strong> is a next-gen platform for real-time space weather visualization. It collects, interprets, and displays data from authoritative sources like <a href="https://www.nasa.gov" target="_blank" rel="noopener noreferrer">NASA</a>, <a href="https://www.swpc.noaa.gov" target="_blank" rel="noopener noreferrer">NOAA</a>, and <a href="https://www.esa.int" target="_blank" rel="noopener noreferrer">ESA</a>. Our system brings you detailed insights on phenomena such as:
   </p>
   <ul>
     <li>
